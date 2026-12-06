@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  body { width:290px; margin:0; padding:12px; font-family:system-ui,sans-serif; background:#0d1117; color:#e6edf3; font-size:13px; }
+  h3 { margin:0 0 8px; font-size:15px; display:flex; justify-content:space-between; align-items:center; }
+  .dot { font-size:12px; padding:2px 8px; border-radius:999px; }
+  .ok { background:rgba(63,185,80,.18); color:#3fb950; }
+  .err { background:rgba(248,81,73,.18); color:#f85149; }
+  label { display:block; margin:8px 0 3px; color:#8b949e; font-size:12px; }
+  input[type=text], input[type=password] { width:100%; box-sizing:border-box; padding:6px 8px; border-radius:6px; border:1px solid #30363d; background:#161b22; color:#e6edf3; font-size:12px; }
+  .chk { display:flex; align-items:center; gap:8px; margin:6px 0; cursor:pointer; color:#e6edf3; }
+  .row { display:flex; gap:6px; margin-top:10px; }
+  button { flex:1; padding:7px; border-radius:6px; border:1px solid #30363d; background:#21262d; color:#e6edf3; cursor:pointer; font-size:12px; font-weight:600; }
+  button:hover { border-color:#58a6ff; color:#58a6ff; }
+</style>
+</head>
+<body>
+  <h3>MCP Web Bridge <span id="st" class="dot err">检查中</span></h3>
+  <label>网关地址 (Bridge Base URL)</label>
+  <input id="baseUrl" type="text" placeholder="http://127.0.0.1:3006" />
+  <label>Bearer Token (本地可留空)</label>
+  <input id="bearerToken" type="password" placeholder="可选" />
+  <label class="chk"><input id="enabled" type="checkbox" /> 启用扩展桥接</label>
+  <label class="chk"><input id="autoExecute" type="checkbox" /> 自动执行工具调用</label>
+  <label class="chk"><input id="autoInsert" type="checkbox" /> 自动插入结果</label>
+  <label class="chk"><input id="autoSubmit" type="checkbox" /> 自动提交消息</label>
+  <label class="chk"><input id="autoInjectFirstTurn" type="checkbox" /> 新对话首轮自动注入 MCP 指令</label>
+  <div class="row">
+    <button id="saveBtn">保存并检测</button>
+    <button id="dashBtn">打开状态面板</button>
+  </div>
+<script src="popup.js"></script>
+</body>
+</html>

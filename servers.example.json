@@ -1,0 +1,35 @@
+{
+  "host": "127.0.0.1",
+  "port": 3006,
+  "allowedOrigins": [
+    "chrome-extension://*",
+    "https://gemini.google.com",
+    "https://aistudio.google.com",
+    "https://chatgpt.com",
+    "https://claude.ai",
+    "http://127.0.0.1:*",
+    "http://localhost:*"
+  ],
+  "maxResultChars": 32000,
+  "servers": {
+    "cua-hub": {
+      "enabled": true,
+      "command": "D:\\Tools\\cua-hub\\cua-hub.exe",
+      "args": [
+        "serve",
+        "--no-supervise",
+        "--pointer-motion",
+        "instant",
+        "--tools",
+        "super"
+      ],
+      "cwd": "D:\\Tools\\cua-hub",
+      "env": {
+        "CUA_HUB_STATE_DB": "D:\\Tools\\cua-hub\\data\\cua-hub.db",
+        "CUA_HUB_APPROVALS_PATH": "D:\\Tools\\cua-hub\\data\\app-approvals.json",
+        "CUA_HUB_SKILLS_DIR": "D:\\Tools\\cua-hub\\data\\skills",
+        "CUA_HUB_POINTER_MOTION": "instant"
+      }
+    }
+  }
+}
