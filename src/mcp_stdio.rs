@@ -616,6 +616,7 @@ for line in sys.stdin:
     try: req = json.loads(line)
     except Exception: continue
     if "method" not in req: continue
+    if "id" not in req: continue
     m = req["method"]
     if m == "initialize":
         r = {{"jsonrpc":"2.0","id":req["id"],"result":{{"protocolVersion":"2024-11-05","capabilities":{{"tools":{{}}{cap_json}}},"serverInfo":{{"name":"fake","version":"0.0.1"}}}}}}
@@ -662,7 +663,8 @@ for line in sys.stdin:
         let listed = hub.call_tool("listed_tool", json!({})).await.unwrap();
         assert_eq!(
             listed["result"]["content"][0]["text"],
-            json!("ran:listed_tool")
+            json!("ran:listed_tool"),
+            "unexpected listed rpc: {listed}"
         );
 
         let unlisted = hub
