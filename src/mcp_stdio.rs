@@ -603,7 +603,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("fake_mcp.py");
         let cap_json = if dynamic_cap {
-            r#","experimental":{"cua_hub_dynamic_tools":true}"#
+            r#","experimental":{"cua_hub_dynamic_tools":True}"#
         } else {
             ""
         };
