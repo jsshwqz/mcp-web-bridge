@@ -18,3 +18,12 @@ Lightweight **Rust companion gateway + ultra-lean Chrome MV3 extension** that br
    - Health check: `http://127.0.0.1:3006/healthz`
 3. Chrome Extension: Load `D:\mcp-web-bridge\extension\` as an unpacked extension in `chrome://extensions/` (or point any Streamable-HTTP-capable extension directly to `http://127.0.0.1:3006/mcp`).
 4. In any **new** Web AI chat, click `⚡ 注入 MCP 指令` (or enable Auto-Inject on turn 1) so the model receives the live tool schemas before executing local tasks.
+
+
+## Dynamic Tool Passthrough & Adaptive `cua-hub` Support (v0.2.0)
+- **Opt-in dynamic tool forwarding**: when a backend MCP server advertises `capabilities.experimental.cua_hub_dynamic_tools = true` in `initialize`, the bridge still routes tools found in `tools/list` normally, but for names not in the cached list (even after a `tools/list` refresh) it forwards `tools/call` to that dynamic-capable backend instead of failing early with `Bridge error: unknown MCP tool`. The backend validates the tool name itself (returning its own `isError` result for genuinely unknown tools). Backends without the capability (or with `toolPrefix` namespaces) keep the original `unknown MCP tool` behavior unchanged.
+- **Dynamic catalog prompt hints**: when a `skill` tool is present in `tools/list`, `/prompt` includes a one-line dynamic catalog rule explaining that atomic tools can be called by exact name or discovered/invoked via `skill(action="discover" | "recommend" | "invoke")`, and recommends reading `_next_tools` hints attached to tool results by adaptive `cua-hub` (`--tools super`).
+- **Long enum preview**: `format_type` now previews the first 8 enum values plus `…` instead of omitting enum details entirely when a parameter has more than 8 enum values (fixes `skill.action` rendering in `/prompt`).
+
+## Official GitHub Releases
+Push tag `v0.2.0` (or run **Release mcp-web-bridge** workflow) to build Windows x64 MSVC binary on `windows-latest` (with fmt/clippy/test gates) and attach `mcp-web-bridge-windows-x64-<ver>.zip` plus `SHA256SUMS.txt` to a draft GitHub Release for verification before publishing. No npm / MCP Registry publishing is involved.

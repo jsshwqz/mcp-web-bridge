@@ -20,11 +20,20 @@ pub fn compile_web_prompt(tools: &[Value]) -> String {
     lines.push("```".to_string());
     lines.push(String::new());
     lines.push("EFFICIENCY RULES:".to_string());
-    lines.push("- Be concise: NO multi-paragraph essays or step-by-step commentary before calling a tool.".to_string());
+    lines.push(
+        "- Be concise: NO multi-paragraph essays or step-by-step commentary before calling a tool."
+            .to_string(),
+    );
     lines.push("- Batch deterministic sequences (2-20 steps) into a SINGLE batch call (e.g. `run_flow`) so focus never bounces back to the browser mid-menu or mid-dialog.".to_string());
-    lines.push("- Independent read-only calls may share one ```jsonl block (incrementing call_id from 1).".to_string());
+    lines.push(
+        "- Independent read-only calls may share one ```jsonl block (incrementing call_id from 1)."
+            .to_string(),
+    );
     lines.push("- Text-First perception: omit screenshots unless visual/canvas verification is required; avoid repeated `disable_diffing: true`; pass `include_related: true` to inspect modal child dialogs and `interactive_only: true` on dense UIs.".to_string());
-    lines.push("- Prefer semantic UIA selectors or keyboard shortcuts over blind pixel coordinates.".to_string());
+    lines.push(
+        "- Prefer semantic UIA selectors or keyboard shortcuts over blind pixel coordinates."
+            .to_string(),
+    );
     if tools.iter().any(|t| t["name"].as_str() == Some("skill")) {
         lines.push("- Dynamic atomic catalog: tools listed below are directly callable; ANY atomic tool name (e.g. pointer_control, window_input, click, type_text, window_state, accessibility_tree) can ALSO be called by exact name. Find names+schemas with skill(action=\"discover\", query=\"...\") or skill(action=\"recommend\", goal=\"...\"), or run via skill(action=\"invoke\", tool=\"<name>\", args={...}). Check \"_next_tools\" in tool results for context-ranked next-step suggestions.".to_string());
     }
@@ -63,10 +72,7 @@ fn format_schema(schema: &Value) -> String {
 
     let mut items = Vec::new();
     for key in &req {
-        let ty = props_map
-            .get(*key)
-            .map(format_type)
-            .unwrap_or_default();
+        let ty = props_map.get(*key).map(format_type).unwrap_or_default();
         if ty.is_empty() {
             items.push((*key).to_string());
         } else {

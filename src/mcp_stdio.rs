@@ -168,9 +168,7 @@ impl ChildProcess {
             info!(server = %name, "MCP server advertises dynamic atomic tool passthrough");
         }
 
-        let _ = proc
-            .notify("notifications/initialized", json!({}))
-            .await;
+        let _ = proc.notify("notifications/initialized", json!({})).await;
 
         Ok(proc)
     }
@@ -456,11 +454,7 @@ impl BridgeHub {
             Some(r) => Some(r),
             None => {
                 let _ = self.refresh_all_tools().await;
-                self.route_table
-                    .read()
-                    .await
-                    .get(name)
-                    .cloned()
+                self.route_table.read().await.get(name).cloned()
             }
         };
 
@@ -569,10 +563,7 @@ fn cap_tool_result_text(result: &mut Value, max_chars: usize) {
                     let tail_len = max_chars.saturating_sub(head_len + 120);
                     let head: String = txt.chars().take(head_len).collect();
                     let total = txt.chars().count();
-                    let tail: String = txt
-                        .chars()
-                        .skip(total.saturating_sub(tail_len))
-                        .collect();
+                    let tail: String = txt.chars().skip(total.saturating_sub(tail_len)).collect();
                     let omitted = total.saturating_sub(head_len + tail_len);
                     part["text"] = Value::String(format!(
                         "{head}\n\n... [mcp-web-bridge truncated {omitted} chars to keep browser responsive] ...\n\n{tail}"
@@ -583,14 +574,14 @@ fn cap_tool_result_text(result: &mut Value, max_chars: usize) {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn dynamic_capability_parsed_from_experimental_initialize() {
-        let yes = json!({"result": {"capabilities": {"experimental": {"cua_hub_dynamic_tools": true}}}});
+        let yes =
+            json!({"result": {"capabilities": {"experimental": {"cua_hub_dynamic_tools": true}}}});
         let no = json!({"result": {"capabilities": {"tools": {}}}});
         assert!(extract_dynamic_tools_cap(&yes));
         assert!(!extract_dynamic_tools_cap(&no));
@@ -602,11 +593,20 @@ mod tests {
         use std::io::Write;
         use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
-        let tag = format!("{}{}", if dynamic_cap { "on" } else { "off" }, COUNTER.fetch_add(1, AtomicOrdering::Relaxed));
-        let dir = std::env::temp_dir().join(format!("bridge-fake-mcp-{tag}-{}", std::process::id()));
+        let tag = format!(
+            "{}{}",
+            if dynamic_cap { "on" } else { "off" },
+            COUNTER.fetch_add(1, AtomicOrdering::Relaxed)
+        );
+        let dir =
+            std::env::temp_dir().join(format!("bridge-fake-mcp-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("fake_mcp.py");
-        let cap_json = if dynamic_cap { r#","experimental":{"cua_hub_dynamic_tools":true}"# } else { "" };
+        let cap_json = if dynamic_cap {
+            r#","experimental":{"cua_hub_dynamic_tools":true}"#
+        } else {
+            ""
+        };
         let body = format!(
             r#"#!/usr/bin/env python3
 import sys, json
@@ -634,7 +634,8 @@ for line in sys.stdin:
         );
         let mut f = std::fs::File::create(&script).unwrap();
         f.write_all(body.as_bytes()).unwrap();
-        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
 
         let mut cfg = BridgeConfig::default();
         cfg.servers.insert(
@@ -659,18 +660,44 @@ for line in sys.stdin:
     async fn unlisted_atomic_tools_forward_only_to_dynamic_capable_server() {
         let (hub, _s1) = start_fake_hub(true).await;
         let listed = hub.call_tool("listed_tool", json!({})).await.unwrap();
-        assert_eq!(listed["result"]["content"][0]["text"], json!("ran:listed_tool"));
+        assert_eq!(
+            listed["result"]["content"][0]["text"],
+            json!("ran:listed_tool")
+        );
 
-        let unlisted = hub.call_tool("pointer_control", json!({"action": "status"})).await.unwrap();
-        assert_eq!(unlisted["result"]["isError"], json!(false), "expected passthrough success, got {unlisted}");
-        assert_eq!(unlisted["result"]["content"][0]["text"], json!("ran:pointer_control"));
+        let unlisted = hub
+            .call_tool("pointer_control", json!({"action": "status"}))
+            .await
+            .unwrap();
+        assert_eq!(
+            unlisted["result"]["isError"],
+            json!(false),
+            "expected passthrough success, got {unlisted}"
+        );
+        assert_eq!(
+            unlisted["result"]["content"][0]["text"],
+            json!("ran:pointer_control")
+        );
 
-        let ghost = hub.call_tool("ghost_unknown_tool", json!({})).await.unwrap();
+        let ghost = hub
+            .call_tool("ghost_unknown_tool", json!({}))
+            .await
+            .unwrap();
         assert_eq!(ghost["result"]["isError"], json!(true));
-        assert_eq!(ghost["result"]["content"][0]["text"], json!("backend unknown tool"));
+        assert_eq!(
+            ghost["result"]["content"][0]["text"],
+            json!("backend unknown tool")
+        );
 
         let (hub2, _s2) = start_fake_hub(false).await;
-        let err = hub2.call_tool("pointer_control", json!({})).await.unwrap_err().to_string();
-        assert!(err.contains("unknown MCP tool"), "expected bridge unknown tool rejection, got {err}");
+        let err = hub2
+            .call_tool("pointer_control", json!({}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("unknown MCP tool"),
+            "expected bridge unknown tool rejection, got {err}"
+        );
     }
 }
