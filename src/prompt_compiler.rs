@@ -25,6 +25,9 @@ pub fn compile_web_prompt(tools: &[Value]) -> String {
     lines.push("- Independent read-only calls may share one ```jsonl block (incrementing call_id from 1).".to_string());
     lines.push("- Text-First perception: omit screenshots unless visual/canvas verification is required; avoid repeated `disable_diffing: true`; pass `include_related: true` to inspect modal child dialogs and `interactive_only: true` on dense UIs.".to_string());
     lines.push("- Prefer semantic UIA selectors or keyboard shortcuts over blind pixel coordinates.".to_string());
+    if tools.iter().any(|t| t["name"].as_str() == Some("skill")) {
+        lines.push("- Dynamic atomic catalog: tools listed below are directly callable; ANY atomic tool name (e.g. pointer_control, window_input, click, type_text, window_state, accessibility_tree) can ALSO be called by exact name. Find names+schemas with skill(action=\"discover\", query=\"...\") or skill(action=\"recommend\", goal=\"...\"), or run via skill(action=\"invoke\", tool=\"<name>\", args={...}). Check \"_next_tools\" in tool results for context-ranked next-step suggestions.".to_string());
+    }
     lines.push(String::new());
     lines.push(format!("TOOLS ({}):", tools.len()));
 
@@ -100,8 +103,11 @@ fn format_type(prop: &Value) -> String {
     };
     if let Some(en) = obj.get("enum").and_then(|v| v.as_array()) {
         let vals: Vec<&str> = en.iter().filter_map(|v| v.as_str()).collect();
-        if !vals.is_empty() && vals.len() <= 8 {
-            return vals.join("|");
+        if !vals.is_empty() {
+            if vals.len() <= 8 {
+                return vals.join("|");
+            }
+            return format!("{}|…", vals[..8].join("|"));
         }
     }
     let ty = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -198,5 +204,25 @@ mod tests {
         assert!(prompt.contains("run_flow(steps: {op, combo, selector, text}[], window?)"));
         assert!(prompt.contains("```jsonl"));
         assert!(prompt.contains("</system>"));
+        assert!(!prompt.contains("Dynamic atomic catalog:"));
+    }
+
+    #[test]
+    fn dynamic_catalog_hint_and_long_enum_preview_for_skill() {
+        let tools = vec![json!({
+            "name": "skill",
+            "description": "Invoke any atomic tool",
+            "inputSchema": {
+                "type": "object",
+                "required": ["action"],
+                "properties": {
+                    "action": { "type": "string", "enum": ["discover", "invoke", "recommend", "evolve", "list", "inspect", "compile", "run", "delete", "update"] }
+                }
+            }
+        })];
+        let prompt = compile_web_prompt(&tools);
+        assert!(prompt.contains("Dynamic atomic catalog:"));
+        assert!(prompt.contains("pointer_control"));
+        assert!(prompt.contains("discover|invoke|recommend|evolve|list|inspect|compile|run|…"));
     }
 }
