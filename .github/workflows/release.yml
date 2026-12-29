@@ -1,0 +1,76 @@
+name: Release mcp-web-bridge
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-msvc
+      - name: Verify gates
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - name: Build mcp-web-bridge (release MSVC)
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - name: Package zip
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $ver = "${{ github.ref_name }}" -replace '^v', ''
+          } else {
+            $ver = "dev"
+          }
+          $pkg = "mcp-web-bridge-windows-x64-$ver"
+          echo "PKG_ZIP=$pkg.zip" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force "dist/$pkg" | Out-Null
+          Copy-Item "target/x86_64-pc-windows-msvc/release/mcp-web-bridge.exe" "dist/$pkg/"
+          Copy-Item "README.md", "start-bridge.ps1", "launch-bridge.vbs", "servers.example.json" "dist/$pkg/"
+          Copy-Item "extension" "dist/$pkg/extension" -Recurse
+          Compress-Archive -Path "dist/$pkg" -DestinationPath "$pkg.zip" -Force
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mcp-web-bridge-windows-x64
+          path: ${{ env.PKG_ZIP }}
+      - name: Attach to draft GitHub Release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          prerelease: false
+          files: ${{ env.PKG_ZIP }}
+
+  checksums:
+    needs: [build-windows]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download release archives
+        uses: actions/download-artifact@v8
+        with:
+          path: dist-all
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist-all
+          sha256sum mcp-web-bridge-* > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
+      - name: Attach SHA256SUMS.txt to Release
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          prerelease: false
+          files: SHA256SUMS.txt

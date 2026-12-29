@@ -140,7 +140,9 @@ fn extract_trycloudflare_url(line: &str) -> Option<String> {
     let start = line.find("https://")?;
     let rest = &line[start..];
     let end = rest
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == ':' || c == '/'))
+        .find(|c: char| {
+            !(c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == ':' || c == '/')
+        })
         .unwrap_or(rest.len());
     let cand = rest[..end].trim_end_matches('/');
     if cand.ends_with(".trycloudflare.com") {

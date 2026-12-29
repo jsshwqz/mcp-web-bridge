@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -41,6 +41,15 @@ struct ChildProcess {
     stdin: Mutex<ChildStdin>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
     next_id: AtomicU64,
+    dynamic_tools: AtomicBool,
+}
+
+/// Extract the opt-in dynamic tool passthrough capability advertised by an MCP server
+/// during `initialize` (`capabilities.experimental.cua_hub_dynamic_tools`).
+fn extract_dynamic_tools_cap(init_resp: &Value) -> bool {
+    init_resp["result"]["capabilities"]["experimental"]["cua_hub_dynamic_tools"]
+        .as_bool()
+        .unwrap_or(false)
 }
 
 impl ChildProcess {
@@ -133,6 +142,7 @@ impl ChildProcess {
             stdin: Mutex::new(stdin),
             pending,
             next_id: AtomicU64::new(1),
+            dynamic_tools: AtomicBool::new(false),
         });
 
         // MCP handshake: initialize + notifications/initialized
@@ -152,10 +162,13 @@ impl ChildProcess {
         if let Some(err) = init_resp.get("error") {
             return Err(anyhow!("MCP initialize error from `{name}`: {err}"));
         }
+        let dyn_tools = extract_dynamic_tools_cap(&init_resp);
+        proc.dynamic_tools.store(dyn_tools, Ordering::Relaxed);
+        if dyn_tools {
+            info!(server = %name, "MCP server advertises dynamic atomic tool passthrough");
+        }
 
-        let _ = proc
-            .notify("notifications/initialized", json!({}))
-            .await;
+        let _ = proc.notify("notifications/initialized", json!({})).await;
 
         Ok(proc)
     }
@@ -314,6 +327,17 @@ impl ManagedServer {
         }
     }
 
+    /// Whether the currently running child process accepts arbitrary atomic tool names
+    /// via `tools/call` even when they are not listed in its `tools/list` response.
+    async fn supports_dynamic_tools(&self) -> bool {
+        self.proc
+            .lock()
+            .await
+            .as_ref()
+            .map(|p| p.dynamic_tools.load(Ordering::Relaxed))
+            .unwrap_or(false)
+    }
+
     async fn status(&self) -> ServerStatus {
         let pid = self.proc.lock().await.as_ref().and_then(|p| p.pid());
         ServerStatus {
@@ -395,6 +419,20 @@ impl BridgeHub {
         Ok(())
     }
 
+    /// Find an un-prefixed backend that opted in to dynamic atomic tool calls. Only used
+    /// when `name` is absent from the cached/refreshed `tools/list` route table.
+    async fn dynamic_fallback_server(&self) -> Option<usize> {
+        for (idx, srv) in self.servers.iter().enumerate() {
+            if srv.cfg.tool_prefix.is_some() {
+                continue;
+            }
+            if srv.supports_dynamic_tools().await {
+                return Some(idx);
+            }
+        }
+        None
+    }
+
     pub async fn list_tools(&self) -> Vec<Value> {
         let cached = self.aggregated_tools.read().await.clone();
         if !cached.is_empty() || self.servers.is_empty() {
@@ -413,19 +451,23 @@ impl BridgeHub {
             guard.get(name).cloned()
         };
         let route = match route {
-            Some(r) => r,
+            Some(r) => Some(r),
             None => {
                 let _ = self.refresh_all_tools().await;
-                self.route_table
-                    .read()
-                    .await
-                    .get(name)
-                    .cloned()
-                    .ok_or_else(|| anyhow!("unknown MCP tool `{name}`"))?
+                self.route_table.read().await.get(name).cloned()
             }
         };
 
-        let (idx, orig_name) = route;
+        let (idx, orig_name) = match route {
+            Some(pair) => pair,
+            None => match self.dynamic_fallback_server().await {
+                Some(srv_idx) => {
+                    info!(tool = %name, server = %self.servers[srv_idx].name, "forwarding unlisted atomic tool to dynamic-capable backend");
+                    (srv_idx, name.to_string())
+                }
+                None => return Err(anyhow!("unknown MCP tool `{name}`")),
+            },
+        };
         let srv = &self.servers[idx];
         let res = srv.call_tool(&orig_name, args).await;
         let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -521,10 +563,7 @@ fn cap_tool_result_text(result: &mut Value, max_chars: usize) {
                     let tail_len = max_chars.saturating_sub(head_len + 120);
                     let head: String = txt.chars().take(head_len).collect();
                     let total = txt.chars().count();
-                    let tail: String = txt
-                        .chars()
-                        .skip(total.saturating_sub(tail_len))
-                        .collect();
+                    let tail: String = txt.chars().skip(total.saturating_sub(tail_len)).collect();
                     let omitted = total.saturating_sub(head_len + tail_len);
                     part["text"] = Value::String(format!(
                         "{head}\n\n... [mcp-web-bridge truncated {omitted} chars to keep browser responsive] ...\n\n{tail}"
@@ -532,5 +571,135 @@ fn cap_tool_result_text(result: &mut Value, max_chars: usize) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dynamic_capability_parsed_from_experimental_initialize() {
+        let yes =
+            json!({"result": {"capabilities": {"experimental": {"cua_hub_dynamic_tools": true}}}});
+        let no = json!({"result": {"capabilities": {"tools": {}}}});
+        assert!(extract_dynamic_tools_cap(&yes));
+        assert!(!extract_dynamic_tools_cap(&no));
+        assert!(!extract_dynamic_tools_cap(&Value::Null));
+    }
+
+    #[cfg(unix)]
+    async fn start_fake_hub(dynamic_cap: bool) -> (Arc<BridgeHub>, std::path::PathBuf) {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let tag = format!(
+            "{}{}",
+            if dynamic_cap { "on" } else { "off" },
+            COUNTER.fetch_add(1, AtomicOrdering::Relaxed)
+        );
+        let dir =
+            std::env::temp_dir().join(format!("bridge-fake-mcp-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fake_mcp.py");
+        let cap_json = if dynamic_cap {
+            r#","experimental":{"cua_hub_dynamic_tools":True}"#
+        } else {
+            ""
+        };
+        let body = format!(
+            r#"#!/usr/bin/env python3
+import sys, json
+for line in sys.stdin:
+    line = line.strip()
+    if not line: continue
+    try: req = json.loads(line)
+    except Exception: continue
+    if "method" not in req: continue
+    if "id" not in req: continue
+    m = req["method"]
+    if m == "initialize":
+        r = {{"jsonrpc":"2.0","id":req["id"],"result":{{"protocolVersion":"2024-11-05","capabilities":{{"tools":{{}}{cap_json}}},"serverInfo":{{"name":"fake","version":"0.0.1"}}}}}}
+    elif m == "tools/list":
+        r = {{"jsonrpc":"2.0","id":req["id"],"result":{{"tools":[{{"name":"listed_tool","description":"listed","inputSchema":{{"type":"object"}}}}]}}}}
+    elif m == "tools/call":
+        tn = req.get("params",{{}}).get("name","")
+        if tn == "ghost_unknown_tool":
+            r = {{"jsonrpc":"2.0","id":req["id"],"result":{{"content":[{{"type":"text","text":"backend unknown tool"}}],"isError":True}}}}
+        else:
+            r = {{"jsonrpc":"2.0","id":req["id"],"result":{{"content":[{{"type":"text","text":"ran:"+tn}}],"isError":False}}}}
+    else:
+        r = {{"jsonrpc":"2.0","id":req["id"],"result":{{}}}}
+    sys.stdout.write(json.dumps(r)+"\n"); sys.stdout.flush()
+"#
+        );
+        let mut f = std::fs::File::create(&script).unwrap();
+        f.write_all(body.as_bytes()).unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+
+        let mut cfg = BridgeConfig::default();
+        cfg.servers.insert(
+            "fake".to_string(),
+            McpServerConfig {
+                enabled: true,
+                command: script.display().to_string(),
+                args: vec![],
+                cwd: None,
+                env: Default::default(),
+                tool_prefix: None,
+                timeout_secs: 15,
+            },
+        );
+        let hub = BridgeHub::new(cfg);
+        hub.start_all().await.unwrap();
+        (hub, script)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unlisted_atomic_tools_forward_only_to_dynamic_capable_server() {
+        let (hub, _s1) = start_fake_hub(true).await;
+        let listed = hub.call_tool("listed_tool", json!({})).await.unwrap();
+        assert_eq!(
+            listed["result"]["content"][0]["text"],
+            json!("ran:listed_tool"),
+            "unexpected listed rpc: {listed}"
+        );
+
+        let unlisted = hub
+            .call_tool("pointer_control", json!({"action": "status"}))
+            .await
+            .unwrap();
+        assert_eq!(
+            unlisted["result"]["isError"],
+            json!(false),
+            "expected passthrough success, got {unlisted}"
+        );
+        assert_eq!(
+            unlisted["result"]["content"][0]["text"],
+            json!("ran:pointer_control")
+        );
+
+        let ghost = hub
+            .call_tool("ghost_unknown_tool", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(ghost["result"]["isError"], json!(true));
+        assert_eq!(
+            ghost["result"]["content"][0]["text"],
+            json!("backend unknown tool")
+        );
+
+        let (hub2, _s2) = start_fake_hub(false).await;
+        let err = hub2
+            .call_tool("pointer_control", json!({}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("unknown MCP tool"),
+            "expected bridge unknown tool rejection, got {err}"
+        );
     }
 }

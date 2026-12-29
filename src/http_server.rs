@@ -47,7 +47,10 @@ pub fn build_router(state: AppState) -> Router {
 
 fn cors_headers(state: &AppState, req_headers: &HeaderMap) -> HeaderMap {
     let mut out = HeaderMap::new();
-    if let Some(origin) = req_headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+    if let Some(origin) = req_headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+    {
         if state.hub.config.origin_allowed(origin) {
             if let Ok(val) = HeaderValue::from_str(origin) {
                 out.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, val);
@@ -171,10 +174,7 @@ async fn mcp_delete(State(state): State<AppState>, headers: HeaderMap) -> Respon
     if !check_auth(&state, &headers) {
         return (StatusCode::UNAUTHORIZED, cors_headers(&state, &headers)).into_response();
     }
-    if let Some(sid) = headers
-        .get("mcp-session-id")
-        .and_then(|v| v.to_str().ok())
-    {
+    if let Some(sid) = headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) {
         state.sessions.write().await.remove(sid);
     }
     (StatusCode::NO_CONTENT, cors_headers(&state, &headers)).into_response()
